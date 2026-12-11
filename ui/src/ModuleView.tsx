@@ -1,7 +1,7 @@
 import { h } from 'preact';
 import { useState, useEffect } from 'preact/hooks';
-import { SecurityBadge } from './SecurityBadge';
-import { renderMarkdown } from './utils/markdown';
+import { SecurityBadge } from '@dtnpm/web-core-ui/components/SecurityBadge';
+import { renderMarkdown } from '@dtnpm/web-core-ui/utils/markdown';
 
 export interface ModuleItem {
   id: string;
