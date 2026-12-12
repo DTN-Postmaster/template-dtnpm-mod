@@ -65,7 +65,6 @@ export function ModuleView() {
           <h1 class="text-2xl font-bold text-slate-900 dark:text-white">Template DTN Extension</h1>
           <p class="text-sm text-slate-500">Example fullstack DTN Postmaster extension module</p>
         </div>
-        <SecurityBadge status="valid" />
       </header>
 
       {error && (
