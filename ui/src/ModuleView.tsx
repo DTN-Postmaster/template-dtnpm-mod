@@ -114,7 +114,7 @@ export function ModuleView() {
           disabled={loading}
           class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm font-medium transition disabled:opacity-50"
         >
-          {loading ? 'Sending...' : 'Send via BPA'}
+          {loading ? 'Sending...' : 'Send Bundle'}
         </button>
       </form>
 
