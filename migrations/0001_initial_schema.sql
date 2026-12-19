@@ -6,7 +6,7 @@ CREATE TABLE IF NOT EXISTS module_items (
     title TEXT NOT NULL,
     content TEXT NOT NULL,
     created_at INTEGER NOT NULL,
-    is_valid_bpsec INTEGER NOT NULL DEFAULT 1
+    is_valid_bpsec INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX IF NOT EXISTS idx_module_items_created_at ON module_items(created_at);

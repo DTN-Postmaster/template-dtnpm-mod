@@ -54,6 +54,10 @@ async fn test_module_integration_lifecycle() {
     let item: ModuleItem = serde_json::from_slice(&bytes).expect("json");
     assert_eq!(item.title, "Test Title");
     assert_eq!(item.destination, "dtn://node-b/template");
+    assert!(
+        !item.is_valid_bpsec,
+        "local unsigned item must not claim BPSec validation"
+    );
     let item_id = item.id.clone();
 
     // 4. Fetch the item by id
@@ -61,6 +65,11 @@ async fn test_module_integration_lifecycle() {
         .get(&format!("/api/template_mod/v1/items/{}", item_id))
         .await;
     assert_eq!(res.status(), StatusCode::OK);
+    let fetched_bytes = axum::body::to_bytes(res.into_body(), 1024 * 1024)
+        .await
+        .expect("body");
+    let fetched_item: ModuleItem = serde_json::from_slice(&fetched_bytes).expect("json");
+    assert!(!fetched_item.is_valid_bpsec);
 
     // 5. Delete the item
     let req = axum::http::Request::builder()

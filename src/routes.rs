@@ -114,7 +114,7 @@ pub async fn create_item(
                 &payload.title,
                 &payload.content,
                 now,
-                1,
+                0,
             ),
         )
         .map_err(internal_error)?;
@@ -129,7 +129,8 @@ pub async fn create_item(
         title: payload.title,
         content: payload.content,
         created_at: now,
-        is_valid_bpsec: true,
+        // Local-only items are not signed or verified with BPSec BIB.
+        is_valid_bpsec: false,
     };
 
     Ok((StatusCode::CREATED, Json(item)))
