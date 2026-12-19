@@ -17,7 +17,7 @@ This reference applies strictly to any AI agent intervention on the `template-dt
 ## 2. Mandatory Security Standards
 - **Zero `unwrap()` and zero `panic!`** in library code (`src/lib.rs`, `src/routes.rs`, `src/service.rs`) and the executable entry point (`src/main.rs`). The `-D clippy::unwrap_used` and `-D clippy::panic` lints are enabled.
 - **Secret leakage protection**: Never accept only `--token` on the command line; enforce `--token-file` / `DTN_HDY_TOKEN_FILE`.
-- **Secure HTML/Markdown rendering**: Exclusively reuse `ui/src/utils/markdown.ts` for rendering user content. Never use unescaped `innerHTML`.
+- **Secure HTML/Markdown rendering**: Exclusively reuse `@dtnpm/web-core-ui/utils/markdown` for rendering user content. Never use unescaped `innerHTML`.
 - **Strict BPSec by default**: Never relax `VerifyPolicy::Strict` unless explicitly requested by the user with the `--allow-unauthenticated-bps-opt-in` flag.
 
 ## 3. Validation Procedure
