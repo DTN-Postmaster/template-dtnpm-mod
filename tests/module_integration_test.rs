@@ -122,3 +122,56 @@ async fn test_module_validation_rejections() {
         .await;
     assert_eq!(res.status(), StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test]
+async fn test_create_item_rejects_oversized_title_and_destination() {
+    let srv = TestServerBuilder::new()
+        .node_id("dtn://node-a/")
+        .with_module(Arc::new(TemplateModule::new()))
+        .build()
+        .await
+        .expect("TestServerBuilder should succeed");
+
+    // Title > 256 bytes rejected
+    let res = srv
+        .post_json(
+            "/api/template_mod/v1/items",
+            serde_json::json!({
+                "destination": "dtn://dest/",
+                "title": "t".repeat(257),
+                "content": "Content"
+            }),
+        )
+        .await;
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+
+    // Destination > 512 bytes rejected
+    let oversized_dest = format!("dtn://{}/svc", "a".repeat(512));
+    assert!(oversized_dest.len() > 512);
+    let res = srv
+        .post_json(
+            "/api/template_mod/v1/items",
+            serde_json::json!({
+                "destination": oversized_dest,
+                "title": "Valid title",
+                "content": "Content"
+            }),
+        )
+        .await;
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+
+    // Exact boundary lengths (256-byte title, 512-byte destination) accepted
+    let exact_dest = format!("dtn://{}", "b".repeat(512 - "dtn://".len()));
+    assert_eq!(exact_dest.len(), 512);
+    let res = srv
+        .post_json(
+            "/api/template_mod/v1/items",
+            serde_json::json!({
+                "destination": exact_dest,
+                "title": "t".repeat(256),
+                "content": "Content"
+            }),
+        )
+        .await;
+    assert_eq!(res.status(), StatusCode::CREATED);
+}

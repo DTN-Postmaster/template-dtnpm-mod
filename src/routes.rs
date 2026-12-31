@@ -9,6 +9,11 @@ use serde_json::json;
 use time::OffsetDateTime;
 use tracing::info;
 
+/// Maximum allowed byte length for an item destination EID.
+pub const MAX_DESTINATION_LEN: usize = 512;
+/// Maximum allowed byte length for an item title.
+pub const MAX_TITLE_LEN: usize = 256;
+
 /// Structure representing a persisted module item.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct ModuleItem {
@@ -87,8 +92,14 @@ pub async fn create_item(
     if payload.destination.trim().is_empty() {
         return Err(bad_request("destination cannot be empty"));
     }
+    if payload.destination.len() > MAX_DESTINATION_LEN {
+        return Err(bad_request("destination exceeds 512-byte limit"));
+    }
     if payload.title.trim().is_empty() {
         return Err(bad_request("title cannot be empty"));
+    }
+    if payload.title.len() > MAX_TITLE_LEN {
+        return Err(bad_request("title exceeds 256-byte limit"));
     }
     if payload.content.len() > 1_000_000 {
         return Err(bad_request("content exceeds 1MB limit"));
