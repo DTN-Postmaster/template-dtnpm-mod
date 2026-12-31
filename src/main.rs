@@ -8,8 +8,11 @@ use dtnpm_core::config::{HamConfig, WebConfig};
 use dtnpm_core::internal_storage::InternalStorage;
 use dtnpm_core::log_buffer::LogBuffer;
 use dtnpm_core::routing::RouteManager;
+use dtnpm_core::secure_fs::{
+    DEFAULT_MAX_TOKEN_FILE_BYTES, open_regular_nofollow, resolve_cli_token, warn_if_permissive_mode,
+};
 use dtnpm_core::security::{DirectionalKeyStore, VerifyPolicy};
-use dtnpm_core::{BpaClient, GrpcBpaClient, ServiceTracker};
+use dtnpm_core::{BpaClient, ExposeSecret, GrpcBpaClient, SecretString, ServiceTracker};
 use dtnpm_web_core::{
     ModuleContext, WebBundleInjector, WebModule, register_modules, start_web_server,
 };
@@ -46,7 +49,7 @@ struct Args {
 
     /// Optional Bearer authentication token for protected gRPC BPA endpoints (deprecated for security: prefer --token-file)
     #[arg(long, env = "DTN_HDY_TOKEN")]
-    token: Option<String>,
+    token: Option<SecretString>,
 
     /// Path to a file containing the Bearer authentication token for protected gRPC BPA endpoints
     #[arg(long, env = "DTN_HDY_TOKEN_FILE")]
@@ -124,10 +127,10 @@ async fn main() -> anyhow::Result<()> {
         )?
     };
 
-    let auth_token = resolve_token(args.token.as_deref(), args.token_file.as_deref())?;
+    let auth_token = resolve_token(args.token, args.token_file.as_deref())?;
     let grpc_bpa = Arc::new(GrpcBpaClient::with_auth(
         args.bpa_grpc,
-        auth_token.as_deref(),
+        auth_token.as_ref().map(ExposeSecret::expose_secret),
         args.socket.as_deref(),
     ));
     let bpa_reg: Arc<dyn BpaRegistration> = grpc_bpa.clone().as_registration();
@@ -183,6 +186,12 @@ fn build_keystore(
             } else {
                 path.to_path_buf()
             };
+            if std::fs::symlink_metadata(&load_path).is_ok() {
+                let _ = open_regular_nofollow(&load_path).map_err(|e| {
+                    anyhow::anyhow!("Failed to open keystore '{}': {e}", path.display())
+                })?;
+                warn_if_permissive_mode(&load_path, "Keystore file");
+            }
             DirectionalKeyStore::load_or_init(&load_path)
                 .map_err(|e| anyhow::anyhow!("Failed to load keystore '{}': {e}", path.display()))?
         }
@@ -204,48 +213,82 @@ fn build_keystore(
     Ok(keystore)
 }
 
-fn resolve_token(token: Option<&str>, token_file: Option<&Path>) -> anyhow::Result<Option<String>> {
-    if let Some(path) = token_file {
-        let raw = std::fs::read_to_string(path)
-            .map_err(|e| anyhow::anyhow!("Failed to read token file '{}': {e}", path.display()))?;
-        let trimmed = raw.trim().to_string();
-        if trimmed.is_empty() {
-            anyhow::bail!("Token file '{}' is empty", path.display());
-        }
-        return Ok(Some(trimmed));
-    }
-    if let Some(tok) = token.filter(|t| !t.trim().is_empty()) {
-        warn!("Passing token via CLI argument is deprecated for security; prefer --token-file");
-        return Ok(Some(tok.trim().to_string()));
-    }
-    Ok(None)
+fn resolve_token(
+    token: Option<SecretString>,
+    token_file: Option<&Path>,
+) -> anyhow::Result<Option<SecretString>> {
+    resolve_cli_token(token, token_file, DEFAULT_MAX_TOKEN_FILE_BYTES)
 }
 
 #[cfg(test)]
 mod tests {
     use clap::Parser;
+    use dtnpm_core::ExposeSecret;
     use dtnpm_core::security::{Direction, DirectionalKeyStore, VerifyPolicy};
 
     use super::{Args, build_keystore, resolve_token};
 
     #[test]
-    fn resolve_token_reads_and_trims_file() {
-        let dir = tempfile::tempdir().expect("tempdir");
+    fn resolve_token_reads_and_trims_file() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let path = dir.path().join("token");
-        std::fs::write(&path, "  super-secret-token\n").expect("write");
-        let resolved = resolve_token(None, Some(&path)).expect("resolve");
-        assert_eq!(resolved.as_deref(), Some("super-secret-token"));
+        std::fs::write(&path, "  super-secret-token\n")?;
+        let resolved = resolve_token(None, Some(&path))?;
+        assert_eq!(
+            resolved.as_ref().map(ExposeSecret::expose_secret),
+            Some("super-secret-token")
+        );
+        let dbg_tok = format!("{resolved:?}");
+        assert!(!dbg_tok.contains("super-secret-token"));
+        assert!(dbg_tok.contains("REDACTED"));
+        Ok(())
     }
 
     #[test]
-    fn resolve_token_rejects_empty_or_missing_file() {
-        let dir = tempfile::tempdir().expect("tempdir");
+    fn resolve_token_rejects_empty_missing_oversized_and_symlink_file() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let empty = dir.path().join("empty");
-        std::fs::write(&empty, "   \n").expect("write");
+        std::fs::write(&empty, "   \n")?;
         assert!(resolve_token(None, Some(&empty)).is_err());
 
         let missing = dir.path().join("missing");
         assert!(resolve_token(None, Some(&missing)).is_err());
+
+        let oversized = dir.path().join("oversized");
+        std::fs::write(&oversized, "x".repeat(4097))?;
+        assert!(resolve_token(None, Some(&oversized)).is_err());
+
+        #[cfg(unix)]
+        {
+            let real = dir.path().join("real.token");
+            let link = dir.path().join("link.token");
+            std::fs::write(&real, "valid-token\n")?;
+            std::os::unix::fs::symlink(&real, &link)?;
+            assert!(resolve_token(None, Some(&link)).is_err());
+        }
+
+        Ok(())
+    }
+
+    #[test]
+    fn args_debug_redacts_token_and_keystore_rejects_symlink() -> anyhow::Result<()> {
+        let secret = "mod-secret-bearer-token-54321";
+        let args = Args::try_parse_from(["template-dtnpm-mod", "--token", secret])?;
+        let dbg = format!("{args:?}");
+        assert!(!dbg.contains(secret));
+        assert!(dbg.contains("REDACTED"));
+
+        #[cfg(unix)]
+        {
+            let dir = tempfile::tempdir()?;
+            let real = dir.path().join("keystore.toml");
+            let link = dir.path().join("keystore-link.toml");
+            let _seed = DirectionalKeyStore::load_or_init(&real)?;
+            std::os::unix::fs::symlink(&real, &link)?;
+            assert!(build_keystore(Some(&link), false).is_err());
+        }
+
+        Ok(())
     }
 
     #[test]
