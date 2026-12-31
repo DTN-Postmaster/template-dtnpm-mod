@@ -35,9 +35,10 @@ pub struct CreateItemRequest {
 }
 
 fn internal_error<E: std::fmt::Display>(err: E) -> (StatusCode, Json<serde_json::Value>) {
+    tracing::error!(error = %err, "Internal server error");
     (
         StatusCode::INTERNAL_SERVER_ERROR,
-        Json(json!({ "error": err.to_string() })),
+        Json(json!({ "error": "Internal server error" })),
     )
 }
 
@@ -209,5 +210,18 @@ pub async fn delete_item(
         ))
     } else {
         Ok(StatusCode::NO_CONTENT)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_internal_error_redacts_internal_details() {
+        let (status, Json(body)) = internal_error("UNIQUE constraint failed: module_items.id");
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(body, json!({ "error": "Internal server error" }));
+        assert!(!body.to_string().contains("module_items"));
     }
 }
