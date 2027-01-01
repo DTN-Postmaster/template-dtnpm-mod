@@ -9,6 +9,11 @@ use serde_json::json;
 use time::OffsetDateTime;
 use tracing::info;
 
+/// Maximum allowed byte length for an item destination EID.
+pub const MAX_DESTINATION_LEN: usize = 512;
+/// Maximum allowed byte length for an item title.
+pub const MAX_TITLE_LEN: usize = 256;
+
 /// Structure representing a persisted module item.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct ModuleItem {
@@ -30,9 +35,10 @@ pub struct CreateItemRequest {
 }
 
 fn internal_error<E: std::fmt::Display>(err: E) -> (StatusCode, Json<serde_json::Value>) {
+    tracing::error!(error = %err, "Internal server error");
     (
         StatusCode::INTERNAL_SERVER_ERROR,
-        Json(json!({ "error": err.to_string() })),
+        Json(json!({ "error": "Internal server error" })),
     )
 }
 
@@ -87,8 +93,14 @@ pub async fn create_item(
     if payload.destination.trim().is_empty() {
         return Err(bad_request("destination cannot be empty"));
     }
+    if payload.destination.len() > MAX_DESTINATION_LEN {
+        return Err(bad_request("destination exceeds 512-byte limit"));
+    }
     if payload.title.trim().is_empty() {
         return Err(bad_request("title cannot be empty"));
+    }
+    if payload.title.len() > MAX_TITLE_LEN {
+        return Err(bad_request("title exceeds 256-byte limit"));
     }
     if payload.content.len() > 1_000_000 {
         return Err(bad_request("content exceeds 1MB limit"));
@@ -198,5 +210,18 @@ pub async fn delete_item(
         ))
     } else {
         Ok(StatusCode::NO_CONTENT)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_internal_error_redacts_internal_details() {
+        let (status, Json(body)) = internal_error("UNIQUE constraint failed: module_items.id");
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(body, json!({ "error": "Internal server error" }));
+        assert!(!body.to_string().contains("module_items"));
     }
 }
